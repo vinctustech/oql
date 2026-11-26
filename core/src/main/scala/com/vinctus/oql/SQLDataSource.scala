@@ -6,6 +6,8 @@ trait SQLDataSource extends OQLDataSource {
 
   def mapPKType(typ: TypeSpecifier): String
 
+  def valueCastType(typ: TypeSpecifier): Option[String] = Some(mapType(typ))
+
   def schema(model: DataModel): String = {
     val enums =
       model.enums.values.toSeq.sortBy(_.name).map { case EnumType(name, labels) =>

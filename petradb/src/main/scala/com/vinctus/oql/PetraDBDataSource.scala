@@ -20,6 +20,8 @@ class PetraDBDataSource(storageType: String = "memory", path: String = "")(impli
       case BigintType            => "BIGINT"
       case DecimalType(p, s)     => s"NUMERIC($p, $s)"
       case DateType              => "DATE"
+      case TimeType              => "TIME"
+      case IntervalType          => "INTERVAL"
       case FloatType             => "DOUBLE PRECISION"
       case UUIDType              => "UUID"
       case TimestampType         => "TIMESTAMP WITHOUT TIME ZONE"
@@ -35,6 +37,13 @@ class PetraDBDataSource(storageType: String = "memory", path: String = "")(impli
       case BigintType  => "BIGSERIAL"
       case UUIDType    => "UUID"
       case _: Datatype => mapType(typ)
+    }
+
+  // PetraDB cannot cast to an enum type but accepts an untyped label wherever an enum is expected
+  override def valueCastType(typ: TypeSpecifier): Option[String] =
+    typ match {
+      case EnumType(_, _) => None
+      case _              => Some(mapType(typ))
     }
 
   def reverseMapType(typ: String): Datatype =

@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert'
-import { createOQL, mutationSchema, nonIntegerPKSchema, type OQL } from './setup.ts'
+import { createOQL, mutationSchema, nonIntegerPKSchema, typedBulkSchema, type OQL } from './setup.ts'
 
 describe('OQL mutations', () => {
   let oql: OQL
@@ -397,5 +397,139 @@ describe('bulk mutations with non-integer primary keys', () => {
 
     const third = await oql.queryOne('tokens { label } [token = :token]', { token: '11111111-1111-1111-1111-111111111111' })
     assert.strictEqual(third.label, 'THIRD')
+  })
+})
+
+describe('bulkUpdate column typing', () => {
+  let oql: OQL
+
+  before(async () => {
+    oql = await createOQL(typedBulkSchema)
+  })
+
+  after(() => {
+    oql.close?.()
+  })
+
+  async function insertRecords(count: number): Promise<number[]> {
+    const ids: number[] = []
+
+    for (let index = 0; index < count; index++) {
+      const record = await oql.entity('records').insert({ label: `record${index}` })
+
+      ids.push(record.id)
+    }
+
+    return ids
+  }
+
+  it('writes a Date to a timestamp column the same way update does', async () => {
+    const [updatedId, firstId, secondId] = await insertRecords(3)
+    const at = new Date('2026-11-23T18:00:00.000Z')
+
+    await oql.entity('records').update(updatedId, { at })
+    await oql.entity('records').bulkUpdate([
+      [firstId, { at }],
+      [secondId, { at }],
+    ])
+
+    const updated = await oql.queryOne('records { at } [id = :id]', { id: updatedId })
+    const first = await oql.queryOne('records { at } [id = :id]', { id: firstId })
+    const second = await oql.queryOne('records { at } [id = :id]', { id: secondId })
+
+    assert.ok(updated.at !== null && updated.at !== undefined)
+    assert.strictEqual(new Date(first.at).getTime(), new Date(updated.at).getTime())
+    assert.strictEqual(new Date(second.at).getTime(), new Date(updated.at).getTime())
+  })
+
+  it('writes a mix of Date and null to a timestamp column', async () => {
+    const [firstId, secondId] = await insertRecords(2)
+
+    await oql.entity('records').bulkUpdate([
+      [firstId, { at: new Date('2026-11-23T18:00:00.000Z') }],
+      [secondId, { at: null }],
+    ])
+
+    const first = await oql.queryOne('records { at } [id = :id]', { id: firstId })
+    const second = await oql.queryOne('records { at } [id = :id]', { id: secondId })
+
+    assert.ok(first.at !== null && first.at !== undefined)
+    assert.strictEqual(second.at, null)
+  })
+
+  it('writes a column that is null in every row', async () => {
+    const [firstId, secondId] = await insertRecords(2)
+
+    await oql.entity('records').bulkUpdate([
+      [firstId, { count: 5 }],
+      [secondId, { count: 6 }],
+    ])
+    await oql.entity('records').bulkUpdate([
+      [firstId, { count: null, at: null }],
+      [secondId, { count: null, at: null }],
+    ])
+
+    const records = await oql.queryMany('records { count at } [id IN (:firstId, :secondId)] <id>', { firstId, secondId })
+
+    assert.deepStrictEqual(records, [
+      { count: null, at: null },
+      { count: null, at: null },
+    ])
+  })
+
+  it('writes integer, decimal, boolean, date and enum columns', async () => {
+    const [firstId, secondId] = await insertRecords(2)
+
+    await oql.entity('records').bulkUpdate([
+      [firstId, { count: 1, amount: 12.5, flag: true, day: '2026-11-23', priority: 'high' }],
+      [secondId, { count: 2, amount: 0.25, flag: false, day: '2026-11-24', priority: 'low' }],
+    ])
+
+    const records = await oql.queryMany('records { count amount flag priority } [id IN (:firstId, :secondId)] <id>', {
+      firstId,
+      secondId,
+    })
+
+    assert.deepStrictEqual(
+      records.map((record) => ({ ...record, amount: Number(record.amount) })),
+      [
+        { count: 1, amount: 12.5, flag: true, priority: 'high' },
+        { count: 2, amount: 0.25, flag: false, priority: 'low' },
+      ],
+    )
+
+    const days = await oql.queryMany('records { day } [id IN (:firstId, :secondId)] <id>', { firstId, secondId })
+
+    assert.strictEqual(days.length, 2)
+    assert.ok(days.every((record) => record.day !== null && record.day !== undefined))
+  })
+
+  it('writes a json column', async () => {
+    const [firstId, secondId] = await insertRecords(2)
+
+    await oql.entity('records').bulkUpdate([
+      [firstId, { data: { role: 'admin', tags: ['a', 'b'] } }],
+      [secondId, { data: null }],
+    ])
+
+    const records = await oql.queryMany('records { data } [id IN (:firstId, :secondId)] <id>', { firstId, secondId })
+
+    assert.deepStrictEqual(records, [{ data: { role: 'admin', tags: ['a', 'b'] } }, { data: null }])
+  })
+
+  it('writes a many-to-one column given an id or an entity object', async () => {
+    const [firstId, secondId] = await insertRecords(2)
+
+    await oql.entity('records').bulkUpdate([
+      [firstId, { owner: 1 }],
+      [secondId, { owner: { id: 2 } }],
+    ])
+
+    const records = await oql.queryMany('records { owner { name } } [id IN (:firstId, :secondId)] <id>', {
+      firstId,
+      secondId,
+    })
+
+    assert.deepStrictEqual(records, [{ owner: { name: 'Alice' } }, { owner: { name: 'Bob' } }])
   })
 })

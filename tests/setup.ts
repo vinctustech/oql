@@ -157,6 +157,29 @@ entity tickets (mut_tickets) {
 }
 `
 
+// Typed bulk mutation schema — every VALUES column of a bulkUpdate must carry its column type
+export const typedBulkSchema = `
+enum priority { low medium high critical }
+
+entity owners (mut_users) {
+ *id: integer
+  name: text
+}
+
+entity records (mut_records) {
+ *id: integer
+  label: text
+  count: integer
+  amount: decimal(10, 2)
+  flag: boolean
+  day: date
+  at: timestamp
+  priority: priority
+  owner: owners
+  data: json
+}
+`
+
 // SQL to reset the database before tests
 const resetSQL = `
 DROP TABLE IF EXISTS posts;
@@ -351,6 +374,21 @@ CREATE TABLE mut_tickets (
   id SERIAL PRIMARY KEY,
   title VARCHAR(255) NOT NULL,
   priority priority NOT NULL
+);
+
+DROP TABLE IF EXISTS mut_records;
+
+CREATE TABLE mut_records (
+  id SERIAL PRIMARY KEY,
+  label VARCHAR(255),
+  count INTEGER,
+  amount NUMERIC(10, 2),
+  flag BOOLEAN,
+  day DATE,
+  at TIMESTAMP,
+  priority priority,
+  owner INTEGER,
+  data JSONB
 );
 
 INSERT INTO tickets (title, priority) VALUES

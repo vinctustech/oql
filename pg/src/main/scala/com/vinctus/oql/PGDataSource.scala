@@ -16,6 +16,8 @@ trait PGDataSource extends SQLDataSource {
       case BigintType            => "BIGINT"
       case DecimalType(p, s)     => s"NUMERIC($p, $s)"
       case DateType              => "DATE"
+      case TimeType              => "TIME"
+      case IntervalType          => "INTERVAL"
       case FloatType             => "DOUBLE PRECISION"
       case UUIDType              => "UUID"
       case TimestampType         => "TIMESTAMP WITHOUT TIME ZONE"
