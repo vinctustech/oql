@@ -8,6 +8,9 @@ trait SQLDataSource extends OQLDataSource {
 
   def valueCastType(typ: TypeSpecifier): Option[String] = Some(mapType(typ))
 
+  // Right-hand side of a bulk update's `column = …`, given the cell read from its VALUES list
+  def valuesAssignment(table: String, column: String, typ: TypeSpecifier, cell: String): String = cell
+
   def schema(model: DataModel): String = {
     val enums =
       model.enums.values.toSeq.sortBy(_.name).map { case EnumType(name, labels) =>

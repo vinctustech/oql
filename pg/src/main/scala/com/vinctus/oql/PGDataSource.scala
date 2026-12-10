@@ -27,6 +27,22 @@ trait PGDataSource extends SQLDataSource {
       case ManyToOneType(entity) => mapType(entity.pk.get.typ)
     }
 
+  // An enum column's database type may be named differently from the enum, or be plain text, so the cell
+  // travels as text and the table's own row type converts it to whatever the column actually is
+  override def valueCastType(typ: TypeSpecifier): Option[String] =
+    typ match {
+      case EnumType(_, _) => Some("TEXT")
+      case _              => Some(mapType(typ))
+    }
+
+  override def valuesAssignment(table: String, column: String, typ: TypeSpecifier, cell: String): String =
+    typ match {
+      case EnumType(_, _) =>
+        // The statement's identifiers are unquoted, so the column's name is its lower-cased form
+        s"(jsonb_populate_record(NULL::$table, jsonb_build_object('${column.toLowerCase}', $cell))).$column"
+      case _ => cell
+    }
+
   def mapPKType(typ: TypeSpecifier): String =
     typ match {
       case IntegerType => "SERIAL"

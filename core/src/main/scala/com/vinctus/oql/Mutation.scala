@@ -319,8 +319,10 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
     val columns = keys.map(k => attrsNoPK(k).column)
 
     command append s"UPDATE  ${entity.table}\n"
-    command append s"  SET   ${columns map { k =>
-        s"$k = __data__.$k"
+    command append s"  SET   ${keys map { k =>
+        val column = attrsNoPK(k).column
+
+        s"$column = ${oql.ds.valuesAssignment(entity.table, column, attrsNoPK(k).typ, s"__data__.$column")}"
       } mkString ", "}\n"
     command append s"  FROM  (VALUES ${updates map { case (id, update) =>
         // VALUES literals are typed as text unless cast, so every cell carries its column type
