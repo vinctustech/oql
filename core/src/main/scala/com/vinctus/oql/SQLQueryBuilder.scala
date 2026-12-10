@@ -201,6 +201,8 @@ class SQLQueryBuilder(
     this
   }
 
+  def hasJoins: Boolean = innerJoins.nonEmpty || leftJoins.nonEmpty
+
   private case class Join(t1: String, c1: String, t2: String, alias: String, c2: String)
 
   override def toString: String = {

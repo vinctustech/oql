@@ -32,6 +32,10 @@ export class Mutation {
 
   bulkUpdate(updates: [any, any][]): Promise<void>
 
+  updateWhere(filter: string, parameters: any, updates: any): Promise<number>
+
+  updateWhereAST(filter: any, updates: any): Promise<number>
+
   delete(id: any): Promise<void>
 
   bulkDelete(id: any[]): Promise<void>

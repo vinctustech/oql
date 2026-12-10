@@ -154,12 +154,18 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
       case None    => sys.error(s"attribute '$attribute' does not exist on entity '${entity.name}'")
     }
 
-  def update(id: Any, updates: collection.Map[String, Any]): Future[VectorMap[String, Any]] =
+  // Validates an update object and renders its assignments as (column, value) pairs; `subject` is appended to
+  // error messages to identify the row(s) being updated
+  private def assignments(
+      updates: collection.Map[String, Any],
+      operation: String,
+      subject: String,
+  ): (collection.Map[String, Any], collection.Iterable[(String, String)]) =
     // check if updates has a primary key
     entity.pk foreach (pk =>
       // object being updated should not have it's primary key changed
       if (updates.contains(pk.name))
-        sys.error(s"update: primary key ('$pk') value cannot be changed: $id")
+        sys.error(s"$operation: primary key ('$pk') value cannot be changed$subject")
     )
 
     // get sub-map of all column attributes
@@ -190,7 +196,7 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
 
     // check if updates is empty
     if (updatesWithoutUndefined.isEmpty)
-      sys.error(s"update: empty update: $id")
+      sys.error(s"$operation: empty update$subject")
 
     // build list of attributes to update
     val pairs =
@@ -208,7 +214,12 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
         attr.column -> oql.render(v1, Option.when(attr.typ == JSONType || attr.typ.isArrayType)(attr.typ.asDatatype))
       }
 
-    val command = new StringBuilder
+    (updatesWithoutUndefined, pairs)
+  end assignments
+
+  def update(id: Any, updates: collection.Map[String, Any]): Future[VectorMap[String, Any]] =
+    val (updatesWithoutUndefined, pairs) = assignments(updates, "update", s": $id")
+    val command                          = new StringBuilder
 
     // build update command
     command append s"UPDATE ${entity.table}\n"
@@ -224,6 +235,39 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
       }
     }
   end update
+
+  // Updates every row satisfying `condition` (decorated against this entity) in a single statement and returns
+  // the number of rows updated. The condition is rendered directly against the target table so Postgres evaluates
+  // it on the row it locks; conditions needing a join on the target (many-to-one paths) are rejected.
+  def updateWhere(condition: OQLExpression, source: String, updates: collection.Map[String, Any]): Future[Int] =
+    val (_, pairs) = assignments(updates, "updateWhere", "")
+    val builder    = new SQLQueryBuilder(source, oql.ds, Fixed(operative = false), oql.model)
+    val where      = builder.expression(condition, entity.table)
+
+    if (builder.hasJoins)
+      sys.error(
+        s"updateWhere: condition on entity '${entity.name}' traverses a many-to-one relation, which an UPDATE cannot join; compare the entity's own attributes (use '&attribute' for a foreign key) or use an EXISTS subquery",
+      )
+
+    val table     = s""""${entity.table}""""
+    val returning = entity.pk.fold("1")(pk => s"""$table."${pk.column}"""")
+    val command   = new StringBuilder
+
+    // RETURNING gives every backend the same way to count updated rows
+    command append s"UPDATE $table\n"
+    command append s"  SET ${pairs map { case (k, v) => s"$k = $v" } mkString ", "}\n"
+    command append s"  WHERE $where\n"
+    command append s"  RETURNING $returning\n"
+    oql.show(command.toString)
+
+    oql.connect.command(command.toString) map { resultSet =>
+      var count = 0
+
+      while (resultSet.next) count += 1
+
+      count
+    }
+  end updateWhere
 
   def bulkUpdate(updates: List[(Any, collection.Map[String, Any])]): Future[Unit] = {
     if (updates.isEmpty)

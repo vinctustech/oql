@@ -57,6 +57,13 @@ abstract class AbstractOQL(dm: String, val ds: SQLDataSource, conv: Conversions,
     expr
   }
 
+  def conditionFromAST(ast: js.Any, entity: Entity): OQLExpression = {
+    val expr = FromJS.expressionFromJS(ast.asInstanceOf[js.Dynamic])
+
+    decorate(entity, expr, model, ds, "<ast>")
+    expr
+  }
+
   def count(oql: String, fixed: String = null, at: Any = null): Future[Int] =
     count(OQLParser.parseQuery(oql), oql, fixedEntity(fixed, at))
 

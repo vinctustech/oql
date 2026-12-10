@@ -2,6 +2,7 @@ package com.vinctus.oql
 
 import com.vinctus.sjs_utils.{jsObject, toJS, toMap}
 
+import scala.concurrent.Future
 import scala.scalajs.concurrent.JSExecutionContext.Implicits.queue
 import scala.scalajs.js
 import scala.scalajs.js.JSConverters.*
@@ -42,6 +43,19 @@ class Mutation_JS_PetraDB private[oql] (oql: OQL_PetraDB_JS, entity: Entity) ext
       if (jsObject(e)) e.asInstanceOf[js.Dictionary[Any]](entity.pk.get.name) else e,
       toMap(updates)
     ) map toJS toJSPromise
+
+  // Errors surface as rejections rather than synchronous throws; undefined values are dropped, as on the pg backend
+  @JSExport("updateWhere")
+  def jsUpdateWhere(filter: String, parameters: js.UndefOr[js.Any], updates: js.Any): js.Promise[Int] =
+    Future.delegate {
+      val substituted = oql.substitute(filter, parameters)
+
+      updateWhere(oql.parseCondition(substituted, entity), substituted, toMap(updates, false))
+    }.toJSPromise
+
+  @JSExport("updateWhereAST")
+  def jsUpdateWhereAST(filter: js.Any, updates: js.Any): js.Promise[Int] =
+    Future.delegate(updateWhere(oql.conditionFromAST(filter, entity), "<ast>", toMap(updates, false))).toJSPromise
 
   @JSExport("bulkUpdate")
   def jsBulkUpdate(updates: js.Array[js.Array[js.Any]]): js.Promise[Unit] =

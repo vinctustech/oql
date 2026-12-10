@@ -180,6 +180,42 @@ entity records (mut_records) {
 }
 `
 
+// Conditional update schema — own tables, so rewriting rows cannot disturb other test files
+export const updateWhereSchema = `
+entity accounts (upd_accounts) {
+ *id: integer
+  name: text
+}
+
+entity zones (upd_zones) {
+ *id: integer
+  name: text
+  account: accounts
+}
+
+entity trips (upd_trips) {
+ *id: integer
+  ref: text
+  state: text
+  seats: integer
+  notes: text
+  data: json
+  zone (zone_id): zones
+  steps: [steps].trip
+}
+
+entity steps (upd_steps) {
+ *id: integer
+  trip: trips
+  stop: text
+}
+
+entity labels (upd_labels) {
+  trip: trips
+  label: text
+}
+`
+
 // SQL to reset the database before tests
 const resetSQL = `
 DROP TABLE IF EXISTS posts;
@@ -396,6 +432,44 @@ INSERT INTO tickets (title, priority) VALUES
   ('Feature request', 'medium'),
   ('Crash report', 'critical'),
   ('Documentation', 'low');
+
+DROP TABLE IF EXISTS upd_labels;
+DROP TABLE IF EXISTS upd_steps;
+DROP TABLE IF EXISTS upd_trips;
+DROP TABLE IF EXISTS upd_zones;
+DROP TABLE IF EXISTS upd_accounts;
+
+CREATE TABLE upd_accounts (
+  id INTEGER PRIMARY KEY,
+  name VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE upd_zones (
+  id INTEGER PRIMARY KEY,
+  name VARCHAR(255) NOT NULL,
+  account INTEGER REFERENCES upd_accounts(id)
+);
+
+CREATE TABLE upd_trips (
+  id INTEGER PRIMARY KEY,
+  ref VARCHAR(255) NOT NULL,
+  state VARCHAR(255) NOT NULL,
+  seats INTEGER,
+  notes TEXT,
+  data JSON,
+  zone_id INTEGER REFERENCES upd_zones(id)
+);
+
+CREATE TABLE upd_steps (
+  id INTEGER PRIMARY KEY,
+  trip INTEGER REFERENCES upd_trips(id),
+  stop VARCHAR(255) NOT NULL
+);
+
+CREATE TABLE upd_labels (
+  trip INTEGER REFERENCES upd_trips(id),
+  label VARCHAR(255) NOT NULL
+);
 
 -- Seed data for mutation tables
 INSERT INTO mut_users (name, email, active) VALUES

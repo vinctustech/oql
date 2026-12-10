@@ -26,6 +26,9 @@ object FromJS {
 
   def fromJS(o: js.Dynamic): OQLQuery = toQuery(o)
 
+  // A standalone condition: the same node a query's `select` holds
+  def expressionFromJS(o: js.Dynamic): OQLExpression = toExpr(o)
+
   private def projects(o: js.Dynamic): List[OQLProject] =
     opt(o.project) match {
       case Some(p) => arr(p) map toProject
