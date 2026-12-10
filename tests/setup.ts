@@ -178,6 +178,15 @@ entity records (mut_records) {
   owner: owners
   data: json
 }
+
+enum Tone { warm cool }
+enum Stage { draft live }
+
+entity labels (mut_labels) {
+ *id: integer
+  tone: Tone
+  stage: Stage
+}
 `
 
 // SQL to reset the database before tests
@@ -389,6 +398,18 @@ CREATE TABLE mut_records (
   priority priority,
   owner INTEGER,
   data JSONB
+);
+
+-- Enums whose database type is not named after the enum (tone) or is plain text (stage)
+DROP TABLE IF EXISTS mut_labels;
+DROP TYPE IF EXISTS label_tone_enum CASCADE;
+
+CREATE TYPE label_tone_enum AS ENUM ('warm', 'cool');
+
+CREATE TABLE mut_labels (
+  id SERIAL PRIMARY KEY,
+  tone label_tone_enum,
+  stage TEXT
 );
 
 INSERT INTO tickets (title, priority) VALUES

@@ -532,4 +532,24 @@ describe('bulkUpdate column typing', () => {
 
     assert.deepStrictEqual(records, [{ owner: { name: 'Alice' } }, { owner: { name: 'Bob' } }])
   })
+
+  it('writes enum columns whose database type is named differently or is text', async () => {
+    const first = await oql.entity('labels').insert({ tone: 'warm', stage: 'draft' })
+    const second = await oql.entity('labels').insert({ tone: 'warm', stage: 'draft' })
+
+    await oql.entity('labels').bulkUpdate([
+      [first.id, { tone: 'cool', stage: 'live' }],
+      [second.id, { tone: null, stage: 'live' }],
+    ])
+
+    const labels = await oql.queryMany('labels { tone stage } [id IN (:firstId, :secondId)] <id>', {
+      firstId: first.id,
+      secondId: second.id,
+    })
+
+    assert.deepStrictEqual(labels, [
+      { tone: 'cool', stage: 'live' },
+      { tone: null, stage: 'live' },
+    ])
+  })
 })
