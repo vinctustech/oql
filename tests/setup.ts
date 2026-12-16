@@ -174,6 +174,7 @@ entity records (mut_records) {
   flag: boolean
   day: date
   at: timestamp
+  startTime (start_time): time
   priority: priority
   owner: owners
   data: json
@@ -395,6 +396,7 @@ CREATE TABLE mut_records (
   flag BOOLEAN,
   day DATE,
   at TIMESTAMP,
+  start_time TIME,
   priority priority,
   owner INTEGER,
   data JSONB

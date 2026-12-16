@@ -517,6 +517,21 @@ describe('bulkUpdate column typing', () => {
     assert.deepStrictEqual(records, [{ data: { role: 'admin', tags: ['a', 'b'] } }, { data: null }])
   })
 
+  it('writes a time column', async () => {
+    const [firstId, secondId] = await insertRecords(2)
+
+    await oql.entity('records').bulkUpdate([
+      [firstId, { startTime: '08:30:00' }],
+      [secondId, { startTime: null }],
+    ])
+
+    const records = await oql.queryMany('records { startTime } [id IN (:firstId, :secondId)] <id>', { firstId, secondId })
+
+    assert.strictEqual(records.length, 2)
+    assert.strictEqual(String(records[0].startTime).slice(0, 5), '08:30')
+    assert.strictEqual(records[1].startTime, null)
+  })
+
   it('writes a many-to-one column given an id or an entity object', async () => {
     const [firstId, secondId] = await insertRecords(2)
 
