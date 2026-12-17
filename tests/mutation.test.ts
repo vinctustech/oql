@@ -1,6 +1,6 @@
 import { describe, it, before, after } from 'node:test'
 import assert from 'node:assert'
-import { createOQL, mutationSchema, nonIntegerPKSchema, typedBulkSchema, type OQL } from './setup.ts'
+import { createOQL, mixedCaseSchema, mutationSchema, nonIntegerPKSchema, typedBulkSchema, type OQL } from './setup.ts'
 
 describe('OQL mutations', () => {
   let oql: OQL
@@ -566,5 +566,104 @@ describe('bulkUpdate column typing', () => {
       { tone: 'cool', stage: 'live' },
       { tone: null, stage: 'live' },
     ])
+  })
+})
+
+describe('mutations on mixed-case tables and columns', () => {
+  let oql: OQL
+
+  before(async () => {
+    oql = await createOQL(mixedCaseSchema)
+  })
+
+  after(() => {
+    oql.close?.()
+  })
+
+  it('insert writes every column and returns the primary key', async () => {
+    const person = await oql
+      .entity('people')
+      .insert({ displayName: 'Inserted', startTime: '07:15:00', currentPriority: 'high' })
+
+    assert.strictEqual(typeof person.personId, 'number')
+
+    const fetched = await oql.queryOne('people { displayName startTime currentPriority } [personId = :personId]', {
+      personId: person.personId,
+    })
+
+    assert.strictEqual(fetched.displayName, 'Inserted')
+    assert.strictEqual(String(fetched.startTime).slice(0, 5), '07:15')
+    assert.strictEqual(fetched.currentPriority, 'high')
+  })
+
+  it('update writes the given columns', async () => {
+    const person = await oql.entity('people').insert({ displayName: 'Before' })
+
+    await oql.entity('people').update(person.personId, { displayName: 'After', currentPriority: 'low' })
+
+    const fetched = await oql.queryOne('people { displayName currentPriority } [personId = :personId]', {
+      personId: person.personId,
+    })
+
+    assert.deepStrictEqual(fetched, { displayName: 'After', currentPriority: 'low' })
+  })
+
+  it('bulkUpdate writes text, time and enum columns', async () => {
+    const first = await oql.entity('people').insert({ displayName: 'First' })
+    const second = await oql.entity('people').insert({ displayName: 'Second' })
+
+    await oql.entity('people').bulkUpdate([
+      [first.personId, { displayName: 'First updated', startTime: '09:00:00', currentPriority: 'critical' }],
+      [second.personId, { displayName: 'Second updated', startTime: null, currentPriority: 'medium' }],
+    ])
+
+    const people = await oql.queryMany(
+      'people { displayName startTime currentPriority } [personId IN (:firstId, :secondId)] <personId>',
+      { firstId: first.personId, secondId: second.personId },
+    )
+
+    assert.strictEqual(people.length, 2)
+    assert.strictEqual(people[0].displayName, 'First updated')
+    assert.strictEqual(String(people[0].startTime).slice(0, 5), '09:00')
+    assert.strictEqual(people[0].currentPriority, 'critical')
+    assert.deepStrictEqual(people[1], { displayName: 'Second updated', startTime: null, currentPriority: 'medium' })
+  })
+
+  it('delete and bulkDelete remove rows', async () => {
+    const first = await oql.entity('people').insert({ displayName: 'Delete one' })
+    const second = await oql.entity('people').insert({ displayName: 'Delete two' })
+    const third = await oql.entity('people').insert({ displayName: 'Delete three' })
+
+    await oql.entity('people').delete(first.personId)
+    await oql.entity('people').bulkDelete([second.personId, third.personId])
+
+    const remaining = await oql.count('people [personId IN (:firstId, :secondId, :thirdId)]', {
+      firstId: first.personId,
+      secondId: second.personId,
+      thirdId: third.personId,
+    })
+
+    assert.strictEqual(remaining, 0)
+  })
+
+  it('link and unlink write and remove link rows', async () => {
+    const person = await oql.entity('people').insert({ displayName: 'Linked' })
+
+    await oql.entity('people').link(person.personId, 'groups', 1)
+    await oql.entity('people').link(person.personId, 'groups', 2)
+
+    const linked = await oql.queryOne('people { groups { groupName } <groupId> } [personId = :personId]', {
+      personId: person.personId,
+    })
+
+    assert.deepStrictEqual(linked.groups, [{ groupName: 'Drivers' }, { groupName: 'Dispatchers' }])
+
+    await oql.entity('people').unlink(person.personId, 'groups', 1)
+
+    const unlinked = await oql.queryOne('people { groups { groupName } } [personId = :personId]', {
+      personId: person.personId,
+    })
+
+    assert.deepStrictEqual(unlinked.groups, [{ groupName: 'Dispatchers' }])
   })
 })

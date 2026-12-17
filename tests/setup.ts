@@ -190,6 +190,29 @@ entity labels (mut_labels) {
 }
 `
 
+// Mixed-case schema — tables and columns whose names only match when quoted
+export const mixedCaseSchema = `
+enum priority { low medium high critical }
+
+entity people (MixedPeople) {
+ *personId: integer
+  displayName: text
+  startTime: time
+  currentPriority: priority
+  groups: [groups] (memberships)
+}
+
+entity groups (MixedGroups) {
+ *groupId: integer
+  groupName: text
+}
+
+entity memberships (MixedMemberships) {
+  memberPerson (personRef): people
+  memberGroup (groupRef): groups
+}
+`
+
 // SQL to reset the database before tests
 const resetSQL = `
 DROP TABLE IF EXISTS posts;
@@ -413,6 +436,30 @@ CREATE TABLE mut_labels (
   tone label_tone_enum,
   stage TEXT
 );
+
+-- Mixed-case tables and columns
+DROP TABLE IF EXISTS "MixedMemberships";
+DROP TABLE IF EXISTS "MixedPeople";
+DROP TABLE IF EXISTS "MixedGroups";
+
+CREATE TABLE "MixedPeople" (
+  "personId" SERIAL PRIMARY KEY,
+  "displayName" VARCHAR(255),
+  "startTime" TIME,
+  "currentPriority" priority
+);
+
+CREATE TABLE "MixedGroups" (
+  "groupId" SERIAL PRIMARY KEY,
+  "groupName" VARCHAR(255)
+);
+
+CREATE TABLE "MixedMemberships" (
+  "personRef" INTEGER,
+  "groupRef" INTEGER
+);
+
+INSERT INTO "MixedGroups" ("groupName") VALUES ('Drivers'), ('Dispatchers');
 
 INSERT INTO tickets (title, priority) VALUES
   ('Bug fix', 'high'),

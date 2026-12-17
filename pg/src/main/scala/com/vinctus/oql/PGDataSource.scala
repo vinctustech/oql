@@ -38,8 +38,7 @@ trait PGDataSource extends SQLDataSource {
   override def valuesAssignment(table: String, column: String, typ: TypeSpecifier, cell: String): String =
     typ match {
       case EnumType(_, _) =>
-        // The statement's identifiers are unquoted, so the column's name is its lower-cased form
-        s"(jsonb_populate_record(NULL::$table, jsonb_build_object('${column.toLowerCase}', $cell))).$column"
+        s"""(jsonb_populate_record(NULL::"$table", jsonb_build_object('$column', $cell)))."$column""""
       case _ => cell
     }
 

@@ -9,6 +9,11 @@ import pprint.pprintln
 
 class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scala.concurrent.ExecutionContext) {
 
+  // Quoted so that mixed-case names match the tables and columns that queries address
+  private def quote(identifier: String): String = s"\"$identifier\""
+
+  private val table = quote(entity.table)
+
 //  def insert[T <: Product: Mappable](obj: T): Future[T] =
 //    insert(implicitly[Mappable[T]].toMap(obj)) map map2cc[T] //implicitly[Mappable[T]].fromMap(m))
 
@@ -84,12 +89,12 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
     val (keys, values) = pairs.unzip
 
     // transform list of keys into un-aliased column names
-    val columns = keys map (k => attrs(k).column)
+    val columns = keys map (k => quote(attrs(k).column))
 
     // build insert command
-    command append s"INSERT INTO ${entity.table} (${columns mkString ", "}) VALUES\n"
+    command append s"INSERT INTO $table (${columns mkString ", "}) VALUES\n"
     command append s"  (${values mkString ", "})\n"
-    entity.pk foreach (pk => command append s"  RETURNING ${pk.column}\n")
+    entity.pk foreach (pk => command append s"  RETURNING ${quote(pk.column)}\n")
     oql.show(command.toString)
 
     // execute insert command (to get a future)
@@ -108,8 +113,8 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
     val command = new StringBuilder
 
     // build delete command
-    command append s"DELETE FROM ${entity.table}\n"
-    command append s"  WHERE ${entity.pk.get.column} = ${oql.render(id)}\n"
+    command append s"DELETE FROM $table\n"
+    command append s"  WHERE ${quote(entity.pk.get.column)} = ${oql.render(id)}\n"
     oql.show(command.toString)
 
     // execute update command (to get a future)
@@ -122,8 +127,8 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
       val command = new StringBuilder
 
       // build delete command
-      command append s"DELETE FROM ${entity.table}\n"
-      command append s"  WHERE ${entity.pk.get.column} IN (${ids map (id => oql.render(id)) mkString ", "})\n"
+      command append s"DELETE FROM $table\n"
+      command append s"  WHERE ${quote(entity.pk.get.column)} IN (${ids map (id => oql.render(id)) mkString ", "})\n"
       oql.show(command.toString)
 
       // execute update command (to get a future)
@@ -144,8 +149,8 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
         val command = new StringBuilder
 
         // build delete command
-        command append s"DELETE FROM ${link.table}\n"
-        command append s"  WHERE ${self.column} = ${oql.render(id1)} AND ${target.column} = ${oql.render(id2)}\n"
+        command append s"DELETE FROM ${quote(link.table)}\n"
+        command append s"  WHERE ${quote(self.column)} = ${oql.render(id1)} AND ${quote(target.column)} = ${oql.render(id2)}\n"
         oql.show(command.toString)
 
         // execute update command (to get a future)
@@ -205,15 +210,15 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
           else v
         val attr = attrs(k)
 
-        attr.column -> oql.render(v1, Option.when(attr.typ == JSONType || attr.typ.isArrayType)(attr.typ.asDatatype))
+        quote(attr.column) -> oql.render(v1, Option.when(attr.typ == JSONType || attr.typ.isArrayType)(attr.typ.asDatatype))
       }
 
     val command = new StringBuilder
 
     // build update command
-    command append s"UPDATE ${entity.table}\n"
+    command append s"UPDATE $table\n"
     command append s"  SET ${pairs map { case (k, v) => s"$k = $v" } mkString ", "}\n"
-    command append s"  WHERE ${entity.pk.get.column} = ${oql.render(id)}\n"
+    command append s"  WHERE ${quote(entity.pk.get.column)} = ${oql.render(id)}\n"
     oql.show(command.toString)
 
     // execute update command (to get a future)
@@ -272,13 +277,14 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
 
     // build update command
     val keys    = updates.head._2.keys
-    val columns = keys.map(k => attrsNoPK(k).column)
+    val columns = keys.map(k => quote(attrsNoPK(k).column))
+    val pk      = quote(entity.pk.get.column)
 
-    command append s"UPDATE  ${entity.table}\n"
+    command append s"UPDATE  $table\n"
     command append s"  SET   ${keys map { k =>
         val column = attrsNoPK(k).column
 
-        s"$column = ${oql.ds.valuesAssignment(entity.table, column, attrsNoPK(k).typ, s"__data__.$column")}"
+        s"${quote(column)} = ${oql.ds.valuesAssignment(entity.table, column, attrsNoPK(k).typ, s"__data__.${quote(column)}")}"
       } mkString ", "}\n"
     command append s"  FROM  (VALUES ${updates map { case (id, update) =>
         // VALUES literals are typed as text unless cast, so every cell carries its column type
@@ -295,8 +301,8 @@ class Mutation private[oql] (oql: AbstractOQL, entity: Entity)(implicit ec: scal
           oql.ds.valueCastType(typ).fold(rendered)(castType => s"$rendered::$castType")
         }
         s"(${oql.render(id, Some(entity.pk.get.typ.asDatatype))}, ${values mkString ", "})"
-      } mkString ", "}) AS __data__ (${entity.pk.get.column}, ${columns mkString ", "})\n"
-    command append s"  WHERE ${entity.table}.${entity.pk.get.column} = __data__.${entity.pk.get.column}\n"
+      } mkString ", "}) AS __data__ ($pk, ${columns mkString ", "})\n"
+    command append s"  WHERE $table.$pk = __data__.$pk\n"
     oql.show(command.toString)
 
     // execute update command (to get a future)

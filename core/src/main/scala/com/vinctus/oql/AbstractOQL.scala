@@ -735,6 +735,11 @@ object AbstractOQL {
         val alias     = s"$table$$$name"
         val subquery  = newSubquery
         val joinAlias = s"$alias$$${targetAttr.name}"
+        val selfPK =
+          selfAttr.typ match {
+            case ManyToOneType(selfEntity) => selfEntity.pk.get.column
+            case _                         => sys.error(s"link attribute '${selfAttr.name}' is not many-to-one")
+          }
 
         if (builder.isLeft)
           n.idx = builder.left.toOption.get.projectQuery(subquery)
@@ -742,7 +747,7 @@ object AbstractOQL {
         subquery.table(linkEntity.table, Some(alias))
         writeQuery(element, joinAlias, Left(subquery), oql, ds, fixed, model, enclosing)
         subquery.select(
-          RawOQLExpression(s""""$alias"."${selfAttr.column}" = "$table"."${entity.pk.get.column}""""),
+          RawOQLExpression(s""""$alias"."${selfAttr.column}" = "$table"."$selfPK""""),
           null
         )
         select foreach (subquery.select(_, joinAlias))
